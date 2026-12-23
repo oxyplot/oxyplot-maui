@@ -18,7 +18,7 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
     private readonly Dictionary<FontDescriptor, SKTypeface> typefaceCache = new();
     private SKPaint paint = new();
     private SKFont font = new();
-    private SKPath path = new();
+    private SKPathBuilder path = new();
 
     /// <summary>
     /// Gets or sets the DPI scaling factor. A value of 1 corresponds to 96 DPI (dots per inch).
@@ -106,16 +106,17 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             path.AddOval(this.Convert(extent));
         }
 
+        using var completedPath = path.Detach();
         if (fill.IsVisible())
         {
             var paint = this.GetFillPaint(fill, edgeRenderingMode);
-            this.SkCanvas.DrawPath(path, paint);
+            this.SkCanvas.DrawPath(completedPath, paint);
         }
 
         if (stroke.IsVisible() && thickness > 0)
         {
             var paint = this.GetStrokePaint(stroke, thickness, edgeRenderingMode);
-            this.SkCanvas.DrawPath(path, paint);
+            this.SkCanvas.DrawPath(completedPath, paint);
         }
     }
 
@@ -153,7 +154,8 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
         }
         else
         {
-            this.SkCanvas.DrawBitmap(bmp, src, dest, paint);
+            var sampling = new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None);
+            this.SkCanvas.DrawBitmap(bmp, src, dest, sampling, paint);
         }
     }
 
@@ -171,11 +173,12 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             return;
         }
 
-        var path = this.GetPath();
+        var pathBuilder = this.GetPath();
         var paint = this.GetLinePaint(stroke, thickness, edgeRenderingMode, dashArray, lineJoin);
         var actualPoints = this.GetActualPoints(points, thickness, edgeRenderingMode);
-        AddPoints(actualPoints, path);
+        AddPoints(actualPoints, pathBuilder);
 
+        using var path = pathBuilder.Detach();
         this.SkCanvas.DrawPath(path, paint);
     }
 
@@ -247,11 +250,12 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             return;
         }
 
-        var path = this.GetPath();
+        var pathBuilder = this.GetPath();
         var actualPoints = this.GetActualPoints(points, thickness, edgeRenderingMode);
-        AddPoints(actualPoints, path);
-        path.Close();
+        AddPoints(actualPoints, pathBuilder);
+        pathBuilder.Close();
 
+        using var path = pathBuilder.Detach();
         if (fill.IsVisible())
         {
             var paint = this.GetFillPaint(fill, edgeRenderingMode);
@@ -280,7 +284,7 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             return;
         }
 
-        var path = this.GetPath();
+        var pathBuilder = this.GetPath();
         foreach (var polygon in polygons)
         {
             if (polygon.Count < 2)
@@ -289,10 +293,11 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             }
 
             var actualPoints = this.GetActualPoints(polygon, thickness, edgeRenderingMode);
-            AddPoints(actualPoints, path);
-            path.Close();
+            AddPoints(actualPoints, pathBuilder);
+            pathBuilder.Close();
         }
 
+        using var path = pathBuilder.Detach();
         if (fill.IsVisible())
         {
             var paint = this.GetFillPaint(fill, edgeRenderingMode);
@@ -337,12 +342,13 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
             return;
         }
 
-        var path = this.GetPath();
+        var pathBuilder = this.GetPath();
         foreach (var rectangle in this.GetActualRects(rectangles, thickness, edgeRenderingMode))
         {
-            path.AddRect(rectangle);
+            pathBuilder.AddRect(rectangle);
         }
 
+        using var path = pathBuilder.Detach();
         if (fill.IsVisible())
         {
             var paint = this.GetFillPaint(fill, edgeRenderingMode);
@@ -504,7 +510,7 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
     /// </summary>
     /// <param name="points">The points.</param>
     /// <param name="path">The path.</param>
-    private static void AddPoints(IEnumerable<SKPoint> points, SKPath path)
+    private static void AddPoints(IEnumerable<SKPoint> points, SKPathBuilder path)
     {
         using var e = points.GetEnumerator();
         if (!e.MoveNext())
@@ -792,13 +798,13 @@ internal class SkiaRenderContext : IRenderContext, IDisposable
     }
 
     /// <summary>
-    /// Gets an empty <see cref="SKPath"/>.
+    /// Gets an empty <see cref="SKPathBuilder"/>.
     /// </summary>
     /// <remarks>
     /// This clears and returns the local <see cref="path"/> instance.
     /// </remarks>
-    /// <returns>The path.</returns>
-    private SKPath GetPath()
+    /// <returns>The path builder.</returns>
+    private SKPathBuilder GetPath()
     {
         this.path.Reset();
         return this.path;
